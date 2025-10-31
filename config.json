@@ -1,0 +1,28 @@
+{
+    "acoes": [
+        {
+            "nome": "adicionar",
+            "dispositivos": [
+                "destino"
+            ]
+        },
+        {
+            "nome": "mostrar",
+            "dispositivos": [
+                "roteiro"
+            ]
+        },
+        {
+            "nome": "verificar",
+            "dispositivos": [
+                "reservas"
+            ]
+        },
+        {
+            "nome": "definir",
+            "dispositivos": [
+                "lembrete"
+            ]
+        }
+    ]
+}
