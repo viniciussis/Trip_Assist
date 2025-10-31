@@ -5,7 +5,7 @@ import wave
 from threading import Thread
 
 import pyaudio
-from flask import Flask, Response, request, send_from_directory
+from flask import Flask, Response, jsonify, request, send_from_directory
 from nltk import corpus, word_tokenize
 from nltk.tokenize import word_tokenize
 
@@ -24,11 +24,20 @@ TEMPO_GRAVACAO = 5
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 CAMINHO_AUDIO_FALAS = os.path.join(BASE_DIR, "temp")
 CONFIGURACOES = os.path.join(BASE_DIR, "config.json")
-# -----------------------------
+CAMINHO_PUBLIC = os.path.join(BASE_DIR, "public")
 
 MODO_LINHA_DE_COMANDO = 1
 MODO_WEB = 2
-MODO_DE_FUNCIONAMENTO = MODO_LINHA_DE_COMANDO
+MODO_DE_FUNCIONAMENTO = MODO_WEB
+
+app = Flask(__name__)
+
+dispositivo = "cuda:0" if torch.cuda.is_available() else "cpu"
+processador = None
+modelo = None
+palavras_de_parada = None
+acoes = None
+atuadores = None
 
 
 def iniciar(dispositivo):
@@ -46,14 +55,13 @@ def iniciar(dispositivo):
             arquivo_configuracoes.close()
     except FileNotFoundError:
         print(f"ERRO: Arquivo 'config.json' não encontrado no caminho: {CONFIGURACOES}")
-        print("Por favor, crie o 'config.json' antes de continuar.")
         return False, None, None, None, None, None
     except json.JSONDecodeError:
         print(f"ERRO: O arquivo 'config.json' está mal formatado.")
         return False, None, None, None, None, None
 
-    return modelo_iniciado, processador, modelo, gravador, palavras_de_parada, acoes
 
+    return modelo_iniciado, processador, modelo, gravador, palavras_de_parada, acoes
 
 def iniciar_atuadores():
     atuadores = []
@@ -123,9 +131,6 @@ def processar_transcricao(transcricao, palavras_de_parada):
     comando = []
     tokens = word_tokenize(transcricao.lower())
     tokens_filtrados = [t for t in tokens if t not in palavras_de_parada]
-
-    # print(f"Tokens originais: {tokens}")
-    # print(f"Tokens filtrados: {tokens_filtrados}")
 
     i = 0
     while i < len(tokens_filtrados):
@@ -262,17 +267,77 @@ def ativar_linha_de_comando():
             print("[AVISO] Opção inválida. Tente novamente.")
 
 
-if __name__ == "__main__":
-    dispositivo = "cuda:0" if torch.cuda.is_available() else "cpu"
+@app.route('/reconhecer_comando', methods=['POST'])
+def reconhecer_comando_web():
+    if 'fala' not in request.files:
+        return jsonify({"erro": "Nenhum arquivo de áudio enviado"}), 400
+    
+    fala_arquivo = request.files['fala']
+    
+    temp_path = os.path.join(CAMINHO_AUDIO_FALAS, f"{secrets.token_hex(16)}.wav")
+    fala_arquivo.save(temp_path)
+    
+    transcricao = ""
+    resultado_acao = "Nenhuma ação executada."
 
+    try:
+        fala_carregada = carregar_fala(temp_path)
+        transcricao = transcrever_fala(dispositivo, fala_carregada, modelo, processador)
+        
+        if not transcricao:
+            resultado_acao = "Falha na transcrição. Não foi possível entender o áudio."
+        else:
+            comando = processar_transcricao(transcricao, palavras_de_parada)
+            valido, acao, entidade_alvo, motivo = validar_comando(comando, acoes)
+            
+            if valido:
+                atuar(acao, entidade_alvo, atuadores) 
+                resultado_acao = f"Comando '{acao} {entidade_alvo}' executado com sucesso."
+            else:
+                resultado_acao = f"Comando inválido: {motivo}"
+
+        return jsonify({
+            "transcricao": transcricao,
+            "resultado": resultado_acao
+        })
+
+    except Exception as e:
+        print(f"[ERRO WEB] {e}")
+        return jsonify({"erro": str(e), "transcricao": transcricao}), 500
+    
+    finally:
+        if os.path.exists(temp_path):
+            os.remove(temp_path)
+
+@app.route('/')
+def index():
+    return send_from_directory(CAMINHO_PUBLIC, 'index.html')
+
+@app.route('/<path:path>')
+def serve_static(path):
+    return send_from_directory(CAMINHO_PUBLIC, path)
+
+
+if __name__ == "__main__":
+    
+    processador, modelo, palavras_de_parada, acoes, atuadores
+    
     iniciado, processador, modelo, gravador, palavras_de_parada, acoes = iniciar(
         dispositivo
     )
 
     if iniciado:
         atuadores = iniciar_atuadores()
-        ativar_linha_de_comando()
+        
+        if MODO_DE_FUNCIONAMENTO == MODO_LINHA_DE_COMANDO:
+            print("[INFO] Iniciando em modo Linha de Comando...")
+            gravador_cli = pyaudio.PyAudio()
+            ativar_linha_de_comando() 
+        
+        elif MODO_DE_FUNCIONAMENTO == MODO_WEB:
+            print("[INFO] Iniciando em modo WEB.")
+            print(f"[INFO] Acesse o assistente em: http://127.0.0.1:5000")
+            app.run(debug=True, host='0.0.0.0', port=5000)
+            
     else:
-        print(
-            "Ocorreu um erro de inicialização. Verifique o config.json e as dependências."
-        )
+        print("Ocorreu um erro de inicialização. Verifique o config.json e as dependências.")
