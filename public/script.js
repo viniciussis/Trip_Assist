@@ -1,6 +1,6 @@
-const transcriptionDisplay = document.getElementById('transcription');
 const recordButton = document.getElementById('recordButton');
 const statusDisplay = document.getElementById('status');
+const transcriptionDisplay = document.getElementById('transcription');
 const resultDisplay = document.getElementById('result');
 
 let recorder;
@@ -19,7 +19,7 @@ recordButton.addEventListener('click', async () => {
 
             statusDisplay.textContent = 'Gravando... (Fale seu comando)';
             recordButton.textContent = 'Parar Gravação';
-            recordButton.style.backgroundColor = '#ff6b6b'; 
+            recordButton.classList.add('recording');
             isRecording = true;
         } catch (err) {
             console.error('Erro ao acessar microfone:', err);
@@ -31,7 +31,7 @@ recordButton.addEventListener('click', async () => {
 
         statusDisplay.textContent = 'Processando...';
         recordButton.textContent = 'Pressione para Falar';
-        recordButton.style.backgroundColor = '#28a745'; 
+        recordButton.classList.remove('recording'); 
         isRecording = false;
 
         recorder.exportWAV(async (audioBlob) => {
